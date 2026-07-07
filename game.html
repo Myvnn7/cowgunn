@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Cowgun vs Cactus Shooter</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 0;
+        background: #000;
+        overflow: hidden;
+        font-family: "Courier New", monospace;
+        color: #ffcc44;
+      }
+      #gameContainer {
+        position: relative;
+        width: 100vw;
+        height: 100vh;
+      }
+      canvas {
+        image-rendering: pixelated;
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        border: 8px solid #8b4513;
+      }
+      #ui {
+        position: absolute;
+        top: 40px;
+        left: 60px;
+        font-size: 52px;
+        text-shadow: 4px 4px 0 #000;
+        z-index: 10;
+      }
+      #stage {
+        position: absolute;
+        top: 40px;
+        right: 60px;
+        font-size: 42px;
+        text-shadow: 4px 4px 0 #000;
+        z-index: 10;
+      }
+      #highScore {
+        position: absolute;
+        top: 110px;
+        left: 60px;
+        font-size: 28px;
+        text-shadow: 3px 3px 0 #000;
+        z-index: 10;
+      }
+      #speedUp {
+        position: absolute;
+        top: 180px;
+        left: 50%;
+        transform: translateX(-50%);
+        font-size: 48px;
+        color: #ff4444;
+        text-shadow: 4px 4px 0 #000;
+        z-index: 20;
+        opacity: 0;
+        pointer-events: none;
+      }
+      #pauseMenu {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        background: rgba(0, 0, 0, 0.96);
+        padding: 60px 100px;
+        border: 10px solid #ffcc44;
+        text-align: center;
+        display: none;
+        z-index: 100;
+        border-radius: 16px;
+      }
+      button {
+        padding: 18px 36px;
+        margin: 15px;
+        font-size: 28px;
+        background: #8b4513;
+        color: #ffcc44;
+        border: none;
+        cursor: pointer;
+        width: 320px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="gameContainer">
+      <canvas id="game" width="1920" height="1080"></canvas>
+
+      <div id="ui">SCORE: <span id="score">0</span></div>
+      <div id="highScore">HIGH: <span id="high">0</span></div>
+      <div id="stage">STAGE 1</div>
+      <div id="speedUp">SPEED UP!</div>
+
+      <div id="pauseMenu">
+        <h1 style="color: #ff4444; margin: 15px 0 40px 0; font-size: 72px">
+          PAUSED
+        </h1>
+        <button id="resumeBtn">RESUME GAME</button><br />
+        <button id="restartBtn">RESTART GAME</button>
+      </div>
+    </div>
+
+    <script>
+      const container = document.getElementById("gameContainer");
+      const canvas = document.getElementById("game");
+      const ctx = canvas.getContext("2d");
+      const scoreEl = document.getElementById("score");
+      const highEl = document.getElementById("high");
+      const stageEl = document.getElementById("stage");
+      const speedUpEl = document.getElementById("speedUp");
+      const pauseMenu = document.getElementById("pauseMenu");
+
+      let score = 0;
+      let highScore = localStorage.getItem("cowgunHighScore") || 0;
+      highEl.textContent = highScore;
+      let currentStage = 1;
+      let gameRunning = true;
+      let paused = false;
+      let baseSpeed = 1.1;
+      let gameSpeed = baseSpeed;
+
+      const player = { x: 336, y: 540, width: 264, height: 384, speed: 14.0 };
+
+      const playerImg = new Image();
+      playerImg.src = "cowgun.png";
+      const bgImg = new Image();
+      bgImg.src = "desert.png";
+      const normalCactusImg = new Image();
+      normalCactusImg.src = "cacs.png";
+      const redCactusImg = new Image();
+      redCactusImg.src = "evca.png";
+
+      let bullets = [];
+      let cacti = [];
+      let keys = {};
+      let lastShot = 0;
+      const shootCooldown = 220;
+
+      let spawnTimer = 0;
+      let redSpawnTimer = 0;
+
+      // Audio
+      const bgMusic = new Audio("camelbycamel.mp3");
+      bgMusic.loop = true;
+      bgMusic.volume = 0.65;
+
+      bgMusic.addEventListener("ended", () => {
+        bgMusic.currentTime = 0;
+        bgMusic.play();
+      });
+
+      function startMusic() {
+        bgMusic.play().catch(() => {});
+      }
+
+      function showSpeedUp() {
+        speedUpEl.style.transition = "none";
+        speedUpEl.style.opacity = "1";
+        setTimeout(() => {
+          speedUpEl.style.transition = "opacity 1.2s";
+          speedUpEl.style.opacity = "0";
+        }, 10);
+      }
+
+      function toggleFullscreen() {
+        if (!document.fullscreenElement) container.requestFullscreen();
+        else document.exitFullscreen();
+      }
+
+      function togglePause() {
+        paused = !paused;
+        pauseMenu.style.display = paused ? "block" : "none";
+        if (paused) bgMusic.pause();
+        else if (gameRunning) bgMusic.play().catch(() => {});
+      }
+
+      document.getElementById("resumeBtn").onclick = togglePause;
+      document.getElementById("restartBtn").onclick = resetGame;
+
+      function updateStage() {
+        currentStage = Math.floor(score / 1000) + 1;
+        stageEl.textContent = `STAGE ${currentStage}`;
+      }
+
+      // ==================== LEFT MOUSE SHOOTING ====================
+      canvas.addEventListener("mousedown", (e) => {
+        if (e.button === 0) {
+          // Left mouse button
+          if (Date.now() - lastShot > shootCooldown) {
+            bullets.push({
+              x: player.x + 245,
+              y: player.y + 175,
+              width: 77,
+              height: 22,
+            });
+            lastShot = Date.now();
+          }
+        }
+      });
+      // ============================================================
+
+      function gameLoop() {
+        if (!gameRunning || paused) {
+          requestAnimationFrame(gameLoop);
+          return;
+        }
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        if (bgImg.complete)
+          ctx.drawImage(bgImg, 0, 0, canvas.width, canvas.height);
+
+        if (keys["ArrowLeft"] || keys["a"] || keys["A"])
+          player.x -= player.speed;
+        if (keys["ArrowRight"] || keys["d"] || keys["D"])
+          player.x += player.speed;
+        if (keys["ArrowUp"] || keys["w"] || keys["W"]) player.y -= player.speed;
+        if (keys["ArrowDown"] || keys["s"] || keys["S"])
+          player.y += player.speed;
+
+        player.x = Math.max(220, Math.min(1250, player.x));
+        player.y = Math.max(380, Math.min(720, player.y));
+
+        if (playerImg.complete)
+          ctx.drawImage(
+            playerImg,
+            player.x,
+            player.y,
+            player.width,
+            player.height
+          );
+
+        // Update bullets
+        for (let i = bullets.length - 1; i >= 0; i--) {
+          const b = bullets[i];
+          b.x += 42;
+          ctx.shadowBlur = 25;
+          ctx.shadowColor = "#ffdd00";
+          ctx.fillStyle = "#ffee55";
+          ctx.fillRect(b.x, b.y, b.width, b.height);
+          ctx.shadowBlur = 0;
+          if (b.x > canvas.width) bullets.splice(i, 1);
+        }
+
+        spawnTimer++;
+        if (spawnTimer > Math.max(45, 95 - currentStage * 6)) {
+          cacti.push({
+            x: canvas.width + 50,
+            y: 380 + Math.random() * 400,
+            speed: gameSpeed + Math.random() * 0.4,
+            isRed: false,
+          });
+          spawnTimer = 0;
+        }
+
+        redSpawnTimer++;
+        if (redSpawnTimer > 1400 && Math.random() < 0.04) {
+          cacti.push({
+            x: canvas.width + 50,
+            y: 370 + Math.random() * 420,
+            speed: gameSpeed + 1.8,
+            isRed: true,
+          });
+          redSpawnTimer = 0;
+        }
+
+        for (let i = cacti.length - 1; i >= 0; i--) {
+          const c = cacti[i];
+          c.x -= c.speed;
+          const img = c.isRed ? redCactusImg : normalCactusImg;
+          if (img.complete) ctx.drawImage(img, c.x - 60, c.y - 85, 288, 324);
+          if (c.x < -200) cacti.splice(i, 1);
+        }
+
+        for (let i = cacti.length - 1; i >= 0; i--) {
+          const c = cacti[i];
+          for (let j = bullets.length - 1; j >= 0; j--) {
+            const b = bullets[j];
+            if (
+              b.x < c.x + 180 &&
+              b.x + 77 > c.x - 25 &&
+              b.y < c.y + 230 &&
+              b.y + 22 > c.y - 60
+            ) {
+              cacti.splice(i, 1);
+              bullets.splice(j, 1);
+              score += c.isRed ? 20 : 10;
+              scoreEl.textContent = score;
+
+              if (score % 300 === 0 && score > 0) {
+                gameSpeed *= 1.3;
+                showSpeedUp();
+              }
+              updateStage();
+              break;
+            }
+          }
+        }
+
+        for (let c of cacti) {
+          if (
+            player.x + 180 > c.x - 25 &&
+            player.x + 70 < c.x + 180 &&
+            player.y + 280 > c.y - 50 &&
+            player.y + 95 < c.y + 230
+          ) {
+            gameOver();
+            return;
+          }
+        }
+
+        requestAnimationFrame(gameLoop);
+      }
+
+      function gameOver() {
+        gameRunning = false;
+        bgMusic.pause();
+        if (score > highScore) {
+          highScore = score;
+          highEl.textContent = highScore;
+          localStorage.setItem("cowgunHighScore", highScore);
+        }
+        ctx.fillStyle = "rgba(0,0,0,0.92)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#ff4444";
+        ctx.font = "bold 120px Courier New";
+        ctx.textAlign = "center";
+        ctx.fillText("GAME OVER", 960, 420);
+        ctx.fillStyle = "#ffdd88";
+        ctx.font = "bold 60px Courier New";
+        ctx.fillText("SCORE: " + score, 960, 580);
+        ctx.fillText("HIGH: " + highScore, 960, 660);
+        ctx.fillText("PRESS R TO RESTART", 960, 820);
+      }
+
+      function resetGame() {
+        score = 0;
+        currentStage = 1;
+        gameSpeed = baseSpeed;
+        cacti = [];
+        bullets = [];
+        player.x = 336;
+        player.y = 540;
+        spawnTimer = 0;
+        redSpawnTimer = 0;
+        scoreEl.textContent = "0";
+        stageEl.textContent = "STAGE 1";
+        gameRunning = true;
+        paused = false;
+        pauseMenu.style.display = "none";
+        bgMusic.currentTime = 0;
+        bgMusic.play().catch(() => {});
+        gameLoop();
+      }
+
+      window.addEventListener("keydown", (e) => {
+        keys[e.key] = true;
+        if (e.key.toLowerCase() === "f") toggleFullscreen();
+        if (e.key.toLowerCase() === "p") togglePause();
+        if (e.key.toLowerCase() === "r" && !gameRunning) resetGame();
+        if (e.key.toLowerCase() === "m") bgMusic.muted = !bgMusic.muted;
+      });
+
+      window.addEventListener("keyup", (e) => (keys[e.key] = false));
+
+      document.addEventListener("click", startMusic, { once: true });
+      document.addEventListener("keydown", startMusic, { once: true });
+
+      gameLoop();
+    </script>
+  </body>
+</html>
